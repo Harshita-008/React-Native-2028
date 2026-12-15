@@ -116,7 +116,7 @@ export default function SignupScreen() {
 
       setPassword('');
       setConfirmPassword('');
-      router.replace('/(tabs)');
+      router.replace('/profile');
     } catch {
       setError('Unable to reach the authentication service. Please try again.');
     } finally {
