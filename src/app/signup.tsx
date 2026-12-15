@@ -28,7 +28,7 @@ export default function SignupScreen() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [isSignIn, setIsSignIn] = useState(false);
 
   const goHome = () => {
     if (router.canGoBack()) {
@@ -38,23 +38,15 @@ export default function SignupScreen() {
     }
   };
 
-  // Resume a pending signup without entering the password again.
-  const openVerification = () => {
-    const normalizedEmail = email.trim().toLowerCase();
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      setError('Enter your email address to continue verification.');
-      return;
-    }
-
-    router.replace({
-      pathname: '/verify-email',
-      params: { email: normalizedEmail },
-    });
+  const toggleMode = () => {
+    setError('');
+    setPassword('');
+    setConfirmPassword('');
+    setIsSignIn((current) => !current);
   };
 
   const handleSignup = async () => {
-    if (loading || success) return;
+    if (loading) return;
 
     setError('');
 
@@ -62,7 +54,7 @@ export default function SignupScreen() {
     const normalizedEmail = email.trim().toLowerCase();
 
     // Validate before calling the authentication service.
-    if (!fullName || !normalizedEmail || !password || !confirmPassword) {
+    if (!normalizedEmail || !password || (!isSignIn && (!fullName || !confirmPassword))) {
       setError('Please fill in all fields.');
       return;
     }
@@ -72,12 +64,12 @@ export default function SignupScreen() {
       return;
     }
 
-    if (password.length < 8) {
+    if (!isSignIn && password.length < 8) {
       setError('Password must contain at least 8 characters.');
       return;
     }
 
-    if (password !== confirmPassword) {
+    if (!isSignIn && password !== confirmPassword) {
       setError('Passwords do not match.');
       return;
     }
@@ -93,15 +85,16 @@ export default function SignupScreen() {
     setLoading(true);
 
     try {
-      const { data, error: authError } = await client.auth.signUp({
-        email: normalizedEmail,
-        password,
-        options: {
-          data: {
-            full_name: fullName, 
-          },
-        },
-      });
+      const { data, error: authError } = isSignIn
+        ? await client.auth.signInWithPassword({
+            email: normalizedEmail,
+            password,
+          })
+        : await client.auth.signUp({
+            email: normalizedEmail,
+            password,
+            options: { data: { full_name: fullName } },
+          });
 
       if (authError) {
         // Do not render an entire HTML gateway error in the UI.
@@ -114,17 +107,16 @@ export default function SignupScreen() {
         return;
       }
 
+      // With Confirm email disabled, signup returns a session immediately.
+      // Never treat an account without a server-issued session as signed in.
+      if (!data.session) {
+        setError('No sign-in session was created. Contact the app administrator.');
+        return;
+      }
+
       setPassword('');
       setConfirmPassword('');
-
-      if (data.session) {
-        setSuccess('Account created! You are signed in.');
-      } else {
-        router.replace({
-          pathname: '/verify-email',
-          params: { email: normalizedEmail },
-        });
-      }
+      router.replace('/(tabs)');
     } catch {
       setError('Unable to reach the authentication service. Please try again.');
     } finally {
@@ -156,10 +148,10 @@ export default function SignupScreen() {
             <Text style={styles.tagline}>Delivery in 10 minutes</Text>
           </View>
 
-          <Text style={styles.title}>Create account</Text>
-          <Text style={styles.subtitle}>Start shopping with QuickKart.</Text>
+          <Text style={styles.title}>{isSignIn ? 'Sign in' : 'Create account'}</Text>
+          <Text style={styles.subtitle}>{isSignIn ? 'Welcome back to QuickKart.' : 'Start shopping with QuickKart.'}</Text>
 
-          {!success && (
+          {!isSignIn && (
             <>
               <Text style={styles.label}>Full name</Text>
               <TextInput
@@ -173,6 +165,9 @@ export default function SignupScreen() {
                 onChangeText={setName}
                 editable={!loading}
               />
+
+            </>
+          )}
 
               <Text style={styles.label}>Email address</Text>
               <TextInput
@@ -193,7 +188,7 @@ export default function SignupScreen() {
               <TextInput
                 style={styles.input}
                 accessibilityLabel="Password"
-                placeholder="At least 8 characters"
+                placeholder={isSignIn ? 'Enter your password' : 'At least 8 characters'}
                 placeholderTextColor="#71717A"
                 secureTextEntry={true}
                 autoCapitalize="none"
@@ -204,6 +199,8 @@ export default function SignupScreen() {
                 editable={!loading}
               />
 
+          {!isSignIn && (
+            <>
               <Text style={styles.label}>Confirm password</Text>
               <TextInput
                 style={styles.input}
@@ -218,6 +215,9 @@ export default function SignupScreen() {
                 onChangeText={setConfirmPassword}
                 editable={!loading}
               />
+
+            </>
+          )}
 
               {!!error && (
                 <Text accessibilityRole="alert" style={styles.error}>
@@ -235,34 +235,17 @@ export default function SignupScreen() {
                 {loading ? (
                   <ActivityIndicator color="#18181B" />
                 ) : (
-                  <Text style={styles.buttonText}>Create account</Text>
+                  <Text style={styles.buttonText}>{isSignIn ? 'Sign in' : 'Create account'}</Text>
                 )}
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 disabled={loading}
                 style={{ alignItems: 'center', padding: 16 }}
-                onPress={openVerification}
+                onPress={toggleMode}
               >
-                <Text style={styles.backText}>Already registered? Verify email</Text>
+                <Text style={styles.backText}>{isSignIn ? 'New to QuickKart? Create account' : 'Already registered? Sign in'}</Text>
               </Pressable>
-            </>
-          )}
-
-          {!!success && (
-            <>
-              <Text accessibilityRole="alert" style={styles.success}>
-                {success}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                style={styles.button}
-                onPress={goHome}
-              >
-                <Text style={styles.buttonText}>Back to Home</Text>
-              </Pressable>
-            </>
-          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -283,7 +266,6 @@ const styles = StyleSheet.create({
   label: { color: '#18181B', fontSize: 14, fontWeight: '600', marginTop: 12, marginBottom: 6 },
   input: { color: '#18181B', backgroundColor: '#F9FAFB', borderColor: '#D4D4D8', borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
   error: { color: '#B91C1C', marginTop: 16, lineHeight: 21 },
-  success: { color: '#166534', backgroundColor: '#F0FDF4', padding: 16, borderRadius: 12, lineHeight: 22, marginTop: 12 },
   button: { minHeight: 52, borderRadius: 12, backgroundColor: '#FACC15', justifyContent: 'center', alignItems: 'center', marginTop: 24 },
   buttonText: { color: '#18181B', fontSize: 16, fontWeight: '700' },
   disabled: { opacity: 0.6 },
